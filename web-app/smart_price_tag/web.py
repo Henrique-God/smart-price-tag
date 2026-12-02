@@ -39,6 +39,7 @@ templates.env.filters["price"] = catalog.format_price
 templates.env.filters["utc_timestamp"] = catalog.format_utc_timestamp
 templates.env.filters["local_time"] = local_timestamp
 templates.env.filters["brasilia_input"] = catalog.format_brasilia_input
+templates.env.globals["product_description"] = catalog.product_description
 
 # Publications listed in each tag's history panel.
 HISTORY_LIMIT = 8
@@ -217,7 +218,7 @@ def create_app(settings: Settings | None = None, broker_manager: BrokerManager |
         return render(request, "products.html", products=products, now=int(datetime.now(timezone.utc).timestamp()), mqtt_enabled=mqtt_service is not None)
 
     def product_form(request: Request, *, title: str, action: str, values: dict, error: str | None = None, status_code: int = 200):
-        return render(request, "product_form.html", status_code=status_code, title=title, action=action, values=values, error=error)
+        return render(request, "product_form.html", status_code=status_code, title=title, action=action, values=values, error=error, measure_units=catalog.MEASURE_UNITS)
 
     @app.get("/produtos/novo", response_class=HTMLResponse)
     def new_product_form(request: Request):
@@ -232,7 +233,7 @@ def create_app(settings: Settings | None = None, broker_manager: BrokerManager |
         if denied:
             return denied
         form = await read_form(request)
-        values = {key: str(form.get(key, "")) for key in ("name", "price", "description", "ean13")}
+        values = {key: str(form.get(key, "")) for key in ("name", "price", "description", "ean13", "indicate_unit", "measure_unit", "measure_quantity")}
         try:
             with Session(engine) as session:
                 catalog.save_product(session, product_id=None, **values)
@@ -249,7 +250,9 @@ def create_app(settings: Settings | None = None, broker_manager: BrokerManager |
             product = session.get(Product, product_id)
             if product is None:
                 raise HTTPException(404, "Produto não encontrado.")
-            values = {"name": product.name, "price": catalog.format_price(product.price_cents), "description": product.description, "ean13": product.ean13}
+            values = {"name": product.name, "price": catalog.format_price(product.price_cents), "description": product.description, "ean13": product.ean13,
+                      "indicate_unit": "on" if product.measure_unit else "", "measure_unit": product.measure_unit or "",
+                      "measure_quantity": (product.measure_quantity or "").replace(".", ",")}
         return product_form(request, title="Editar produto", action=f"/produtos/{product_id}/editar", values=values)
 
     @app.post("/produtos/{product_id}/editar", response_class=HTMLResponse)
@@ -258,7 +261,7 @@ def create_app(settings: Settings | None = None, broker_manager: BrokerManager |
         if denied:
             return denied
         form = await read_form(request)
-        values = {key: str(form.get(key, "")) for key in ("name", "price", "description", "ean13")}
+        values = {key: str(form.get(key, "")) for key in ("name", "price", "description", "ean13", "indicate_unit", "measure_unit", "measure_quantity")}
         before = tag_sequences(product_id=product_id)
         try:
             with Session(engine) as session:

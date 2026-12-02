@@ -14,12 +14,13 @@
     <tbody>
     {% for product in products %}
       <tr>
-        <td><strong>{{ product.name }}</strong><span class="cell-detail">{{ product.description }}</span></td>
+        <td><strong>{{ product.name }}</strong><span class="cell-detail">{{ product_description(product) }}</span></td>
         <td class="price">R$ {{ product.price_cents|price }}</td>
         <td><code>{{ product.ean13 }}</code></td>
         <td>
           {% if product.promotion_price_cents %}
           <strong>R$ {{ product.promotion_price_cents|price }}</strong>
+          {% if product.measure_unit and product.promotion_ends_at > now %}<span class="cell-detail">{{ product_description(product, product.promotion_price_cents) }}</span>{% endif %}
           <span class="cell-detail">{% if product.promotion_ends_at <= now %}Encerrada em{% else %}Até{% endif %} {{ product.promotion_ends_at|local_time }}</span>
           {% else %}<span class="muted">Sem promoção</span>{% endif %}
         </td>

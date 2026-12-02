@@ -25,6 +25,8 @@ class Product(SQLModel, table=True):
     name: str = Field(sa_column=Column("nome", String(120), nullable=False))
     price_cents: int = Field(sa_column=Column("preco_centavos", Integer, nullable=False))
     description: str = Field(sa_column=Column("descricao", String(160), nullable=False))
+    measure_unit: str | None = Field(default=None, sa_column=Column("unidade_medida", String(3)))
+    measure_quantity: str | None = Field(default=None, sa_column=Column("quantidade_medida", String(16)))
     ean13: str = Field(sa_column=Column("ean13", String(13), unique=True, index=True, nullable=False))
     promotion_price_cents: int | None = Field(default=None, sa_column=Column("promocao_preco_centavos", Integer, nullable=True))
     promotion_ends_at: int | None = Field(default=None, sa_column=Column("promocao_expira_em", Integer, nullable=True))
@@ -92,14 +94,15 @@ def make_engine(path: Path):
 def create_tables(engine) -> None:
     SQLModel.metadata.create_all(engine)
     # SQLite create_all does not add columns to existing catalogs.
-    existing = {column["name"] for column in inspect(engine).get_columns("etiqueta")}
     with engine.begin() as connection:
-        for column in Tag.__table__.columns:
-            if column.name not in existing:
-                definition = f'"{column.name}" {column.type.compile(engine.dialect)}'
-                if column.name in {"sequencia", "sequencia_publicada", "sequencia_confirmada"}:
-                    definition += " NOT NULL DEFAULT 0"
-                connection.exec_driver_sql(f'ALTER TABLE etiqueta ADD COLUMN {definition}')
+        for model in (Tag, Product):
+            existing = {column["name"] for column in inspect(connection).get_columns(model.__tablename__)}
+            for column in model.__table__.columns:
+                if column.name not in existing:
+                    definition = f'"{column.name}" {column.type.compile(engine.dialect)}'
+                    if column.name in {"sequencia", "sequencia_publicada", "sequencia_confirmada"}:
+                        definition += " NOT NULL DEFAULT 0"
+                    connection.exec_driver_sql(f'ALTER TABLE {model.__tablename__} ADD COLUMN {definition}')
 
 
 def session_for(engine) -> Session:

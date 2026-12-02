@@ -2,6 +2,7 @@
 
 import re
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -12,6 +13,34 @@ from .timezones import BRASILIA
 
 class CatalogError(ValueError):
     pass
+
+
+MEASURE_UNITS = ("kg", "g", "L", "mL", "m", "cm", "un")
+
+
+def parse_measure_quantity(value: str) -> str:
+    value = value.strip().replace(",", ".")
+    if not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,6})?", value) or Decimal(value) <= 0:
+        raise CatalogError("Informe uma quantidade maior que zero, com até 9 dígitos inteiros e 6 casas decimais.")
+    return format(Decimal(value).normalize(), "f")
+
+
+def description_with_unit(description: str, price_cents: int, unit: str | None, quantity: str | None) -> str:
+    if not unit or not quantity:
+        return description
+    cents = int((Decimal(price_cents) / Decimal(quantity)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return f"{format_price(cents)} R$/{unit} {description}"
+
+
+def product_description(product: Product, price_cents: int | None = None) -> str:
+    return description_with_unit(product.description, product.price_cents if price_cents is None else price_cents,
+                                 product.measure_unit, product.measure_quantity)
+
+
+def validate_description(description: str, price_cents: int, unit: str | None, quantity: str | None) -> None:
+    remaining = 30 - len(description_with_unit("", price_cents, unit, quantity))
+    if not 1 <= len(description) <= remaining:
+        raise CatalogError(f"A descrição curta deve ter de 1 a {remaining} caracteres; a descrição final permite até 30 caracteres.")
 
 
 def parse_price_cents(value: str) -> int:
@@ -61,14 +90,20 @@ def get_tag(session: Session, identifier: str) -> Tag:
     return tag
 
 
-def save_product(session: Session, *, product_id: int | None, name: str, price: str, description: str, ean13: str) -> Product:
+def save_product(session: Session, *, product_id: int | None, name: str, price: str, description: str, ean13: str,
+                 indicate_unit: str = "", measure_unit: str = "", measure_quantity: str = "") -> Product:
     name = name.strip()
     description = description.strip()
     if not 1 <= len(name) <= 20:
         raise CatalogError("O nome deve ter de 1 a 20 caracteres.")
-    if not 1 <= len(description) <= 30:
-        raise CatalogError("A descrição curta deve ter de 1 a 30 caracteres.")
     price_cents = parse_price_cents(price)
+    unit = quantity = None
+    if indicate_unit:
+        if measure_unit not in MEASURE_UNITS:
+            raise CatalogError("Selecione uma unidade válida.")
+        unit = measure_unit
+        quantity = parse_measure_quantity(measure_quantity)
+    validate_description(description, price_cents, unit, quantity)
     barcode = validate_ean13(ean13)
     existing = session.exec(select(Product).where(Product.ean13 == barcode)).first()
     if existing is not None and existing.id != product_id:
@@ -79,6 +114,8 @@ def save_product(session: Session, *, product_id: int | None, name: str, price: 
     product.name = name
     product.price_cents = price_cents
     product.description = description
+    product.measure_unit = unit
+    product.measure_quantity = quantity
     product.ean13 = barcode
     session.add(product)
     try:
@@ -126,6 +163,8 @@ def save_promotion(session: Session, product_id: int, price: str, ends_at: str, 
     cents = parse_price_cents(price)
     if cents >= product.price_cents:
         raise CatalogError("O preço promocional deve ser menor que o preço normal.")
+    if product.measure_unit:
+        validate_description(product.description, cents, product.measure_unit, product.measure_quantity)
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", ends_at):
         raise CatalogError("Informe data e hora de término no horário de Brasília.")
     try:

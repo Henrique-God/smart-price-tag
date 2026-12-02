@@ -109,6 +109,8 @@ def readable_data(data: str, now: int) -> dict[str, str]:
         ends = promotion.get("expira_em", 0)
         verb = "até" if ends > now else "encerrada em"
         promotion_text = f"{money(promotion.get('preco', 0))} {verb} {local_timestamp(ends)}"
+        if promotion.get("descricao"):
+            promotion_text += f" · {promotion['descricao']}"
     else:
         promotion_text = "Sem promoção"
     return {
@@ -156,6 +158,8 @@ def describe_changes(previous: str | None, current: str) -> list[str]:
             changes.append(f"promoção {money(old_promo.get('preco', 0))} → {money(new_promo.get('preco', 0))}")
         if old_promo.get("expira_em") != new_promo.get("expira_em"):
             changes.append(f"término da promoção → {local_timestamp(new_promo.get('expira_em', 0))}")
+        if old_promo.get("descricao") != new_promo.get("descricao"):
+            changes.append("descrição promocional alterada")
     return changes or ["mesmo conteúdo, nova assinatura"]
 
 

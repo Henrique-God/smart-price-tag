@@ -7,6 +7,7 @@ import time
 from sqlmodel import Session, select
 
 from .db import Product, Publication, Tag
+from .catalog import product_description
 from .security import sign_data
 
 
@@ -31,8 +32,10 @@ def content_for_tag(session: Session, tag: Tag) -> dict:
     promotion = None
     if product.promotion_price_cents is not None and product.promotion_ends_at is not None:
         promotion = {"preco": product.promotion_price_cents, "expira_em": product.promotion_ends_at}
+        if product.measure_unit:
+            promotion["descricao"] = product_description(product, product.promotion_price_cents)
     return {
-        "produto": {"nome": product.name, "preco": product.price_cents, "descricao": product.description, "ean13": product.ean13},
+        "produto": {"nome": product.name, "preco": product.price_cents, "descricao": product_description(product), "ean13": product.ean13},
         "promocao": promotion,
     }
 

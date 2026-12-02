@@ -8,7 +8,16 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="field"><label for="name">Nome do produto</label><input id="name" name="name" minlength="1" maxlength="20" value="{{ values.get('name', '') }}" aria-describedby="name-help" required autofocus><small id="name-help">De 1 a 20 caracteres.</small></div>
     <div class="field"><label for="price">Preço normal (R$)</label><input id="price" name="price" inputmode="decimal" pattern="(0|[1-9][0-9]{0,2})[,.][0-9]{2}" maxlength="6" placeholder="12,90" value="{{ values.get('price', '') }}" aria-describedby="price-help" required><small id="price-help">De R$ 0,01 a R$ 999,99. Use duas casas decimais; vírgula ou ponto.</small></div>
+    <div class="unit-pricing">
+      <label class="checkbox-label" for="indicate-unit"><input type="checkbox" id="indicate-unit" name="indicate_unit" aria-controls="unit-fields" {% if values.get('indicate_unit') %}checked{% endif %}> Indicar Valor por unidade</label>
+      <div id="unit-fields" class="unit-fields">
+        {% set unit_labels = {'kg': 'Quilogramas (kg)', 'g': 'Gramas (g)', 'L': 'Litros (L)', 'mL': 'Mililitros (mL)', 'm': 'Metros (m)', 'cm': 'Centímetros (cm)', 'un': 'Unidade (un)'} %}
+        <div class="field"><label for="measure-unit">Unidade</label><select id="measure-unit" name="measure_unit" {% if not values.get('indicate_unit') %}disabled{% else %}required{% endif %}><option value="">Selecione a unidade</option>{% for unit in measure_units %}<option value="{{ unit }}" {% if values.get('measure_unit') == unit %}selected{% endif %}>{{ unit_labels[unit] }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="measure-quantity">Quantidade na embalagem</label><input id="measure-quantity" name="measure_quantity" inputmode="decimal" pattern="[0-9]{1,9}([,.][0-9]{1,6})?" maxlength="16" placeholder="2,5" value="{{ values.get('measure_quantity', '') }}" aria-describedby="quantity-help" {% if not values.get('indicate_unit') %}disabled{% else %}required{% endif %}><small id="quantity-help">Na unidade selecionada. Maior que zero, até 6 casas decimais.</small></div>
+      </div>
+    </div>
     <div class="field"><label for="description">Descrição curta</label><input id="description" name="description" maxlength="30" value="{{ values.get('description', '') }}" aria-describedby="description-help" required><small id="description-help">Até 30 caracteres.</small></div>
+    <div id="unit-preview" class="description-preview"><span class="muted">Prévia da descrição na etiqueta</span><output id="description-preview" aria-live="polite">{{ values.get('description') or 'Preencha a descrição para ver a prévia.' }}</output><small>Até 30 caracteres no total, incluindo o preço por unidade quando selecionado.</small></div>
     <div class="field"><label for="ean13">Código EAN-13</label><input id="ean13" name="ean13" inputmode="numeric" pattern="[0-9]{13}" maxlength="13" value="{{ values.get('ean13', '') }}" aria-describedby="ean-help" required><small id="ean-help">13 dígitos, incluindo o verificador.</small></div>
     {% if action == '/produtos/novo' %}<div><button type="button" id="generate-ean13" class="button button-secondary" style="white-space:normal">Gerar código EAN-13 Aleatório</button></div>{% endif %}
     <div class="form-actions"><button type="submit" class="button button-primary">Salvar produto</button><a href="/produtos" class="button button-ghost">Cancelar</a></div>
@@ -16,5 +25,5 @@
 </section>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', path='/product_form.js') }}" defer></script>
+<script src="{{ url_for('static', path='/product_form.js') }}?v=20261202-unit-pricing-3" defer></script>
 {% endblock %}

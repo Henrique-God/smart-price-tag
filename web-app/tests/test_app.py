@@ -266,4 +266,40 @@ def test_existing_portuguese_sqlite_schema_remains_readable(tmp_path):
     app = create_app(Settings(database_path, TEST_SESSION_SECRET, False))
     with Session(app.state.engine) as session:
         assert session.get(Product, 1).name == "Produto existente"
+        assert session.get(Product, 1).description == "Descrição existente"
+        assert session.get(Product, 1).measure_unit is None
+        assert session.get(Product, 1).measure_quantity is None
         assert session.get(Tag, "A1B2C3D4E5F6").product_id == 1
+
+
+def test_unit_pricing_forms_preserve_values_and_validate_server_side(client_and_app):
+    client, app = client_and_app
+    add_admin(app)
+    log_in(client)
+    values = sample_product(name='Suco', price='20,00', description='Uva', indicate_unit='on',
+                            measure_unit='L', measure_quantity='2,5')
+    create_path = '/produtos/novo'
+    assert post_with_csrf(client, create_path, values, create_path).status_code == 303
+    with Session(app.state.engine) as session:
+        product = session.exec(select(Product)).one()
+        product_id = product.id
+        assert product.measure_unit == 'L' and product.measure_quantity == '2.5'
+    edit_path = f'/produtos/{product_id}/editar'
+    form = client.get(edit_path).text
+    assert 'name="indicate_unit" aria-controls="unit-fields" checked' in form
+    assert 'value="L" selected' in form and 'value="2,5"' in form
+    assert 'value="Uva"' in form
+    assert '8,00 R$/L Uva' in client.get('/produtos').text
+    invalid = post_with_csrf(client, edit_path, {**values, 'description': 'D' * 21}, edit_path)
+    assert invalid.status_code == 400
+    assert 'value="2,5"' in invalid.text and 'value="L" selected' in invalid.text
+    promo_path = f'/produtos/{product_id}/promocao'
+    assert post_with_csrf(client, promo_path, {'price': '15,00', 'ends_at': '2099-01-01T12:00'}, promo_path).status_code == 303
+    promo_form = client.get(promo_path).text
+    assert 'data-quantity="2.5"' in promo_form and 'data-description="Uva"' in promo_form
+    assert '6,00 R$/L Uva' in client.get('/produtos').text
+    assert post_with_csrf(client, edit_path, sample_product(name='Suco', price='20,00', description='Uva'), edit_path).status_code == 303
+    with Session(app.state.engine) as session:
+        product = session.get(Product, product_id)
+        assert product.measure_unit is None and product.measure_quantity is None
+    assert 'promotion-unit-preview' not in client.get(promo_path).text
