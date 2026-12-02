@@ -1,11 +1,13 @@
 #include "mqtt.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <ArduinoJson.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
+#include <lwip/sockets.h>
 
 #include "spt_log.h"
 #include "spt_secrets.h"
@@ -102,6 +104,30 @@ MqttFetchResult parse_envelope(ConfigEnvelope* out) {
     memcpy(out->hmac_hex, mac_text.c_str(), mac_text.size());
     out->hmac_hex[mac_text.size()] = '\0';
     return MqttFetchResult::Received;
+}
+
+// Diz se o broker já fechou a conexão TCP. Não usa WiFiClient::connected(): no núcleo
+// 2.0.17 ele chama recv() com 0 bytes, que não altera errno, e decide pelo errno que
+// sobrou de outra chamada, então às vezes não percebe o fechamento. Espiar 1 byte é
+// confiável: retorna 0 quando o broker fechou e -1 com EAGAIN enquanto está aberta.
+bool broker_closed() {
+    const int fd = wifi_client.fd();
+    if (fd < 0) {
+        return true;
+    }
+    uint8_t byte = 0;
+    const int res = recv(fd, &byte, sizeof(byte), MSG_PEEK | MSG_DONTWAIT);
+    if (res == 0) {
+        return true;
+    }
+    if (res > 0) {
+        // Dado pendente antes do fechamento: descarta para o próximo recv() ver o fim.
+        uint8_t discard[64];
+        recv(fd, discard, sizeof(discard), MSG_DONTWAIT);
+        return false;
+    }
+    // EAGAIN (igual a EWOULDBLOCK na lwIP): aberta e sem dados; outro erro: conexão perdida.
+    return errno != EAGAIN && errno != EINTR;
 }
 }  // namespace
 
@@ -240,10 +266,12 @@ void mqtt_disconnect(uint32_t timeout_ms) {
         static const uint8_t DISCONNECT_PACKET[] = {0xE0, 0x00};
         wifi_client.write(DISCONNECT_PACKET, sizeof(DISCONNECT_PACKET));
         const uint32_t start = millis();
-        while (wifi_client.connected() && millis() - start < timeout_ms) {
+        bool closed = broker_closed();
+        while (!closed && millis() - start < timeout_ms) {
             delay(POLL_MS);
+            closed = broker_closed();
         }
-        if (wifi_client.connected()) {
+        if (!closed) {
             SPT_LOGW(TAG, "broker não fechou a conexão em %lu ms: o estado pode não ter chegado",
                      static_cast<unsigned long>(timeout_ms));
         } else {
